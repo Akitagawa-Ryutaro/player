@@ -72,7 +72,7 @@ body.art-bg #bar{background:#000a;border-color:#fff2;backdrop-filter:blur(16px);
 </main>
 <style>#bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
 #bar>div{max-width:720px;margin:auto}#ctrl{justify-content:center;flex-wrap:nowrap}#ctrl button{white-space:nowrap;padding:6px 10px}#ctrl button{display:grid;place-items:center;width:44px;height:44px;padding:0;flex:none;position:relative}#ctrl{gap:14px!important}#ctrl svg{width:22px;height:22px;fill:currentColor}#ctrl button#play{width:58px;height:58px}#ctrl #play svg{width:28px;height:28px}
-#ctrl #shuf.on,#ctrl #rep.on{background:none;border-color:var(--acc);color:var(--acc)}#ctrl .line{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#rep.one::after{content:"1";position:absolute;font-size:10px;font-weight:700}#now{display:flex;gap:10px;align-items:center}</style>
+#ctrl #shuf.on,#ctrl #rep.on{background:none;border-color:var(--acc);color:var(--acc)}#ctrl .line{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#rep.one::after{content:"1";position:absolute;font-size:10px;font-weight:700}#now{display:flex;gap:10px;align-items:center}#time{flex:none;min-width:12ch;text-align:right;font-variant-numeric:tabular-nums}#now .meta .run{text-overflow:clip}#now .run span{display:inline-block;padding-right:48px}#now .run>div{display:inline-block;overflow:visible;will-change:transform}</style>
 <footer id="bar"><div>
 <div id="now"><span class="art" id="cover">♪</span><div class="meta"><div id="title">曲が選ばれていません</div><div class="sub" id="artist"></div></div><span class="sub" id="time">0:00 / 0:00</span></div>
 <input type="range" id="seek" min="0" max="1000" value="0" aria-label="再生位置">
@@ -173,7 +173,7 @@ function songMenu(s){sheet(s.title,item('プレイリストに追加',()=>pickLi
  ...(view===null?[]:[item('このプレイリストから外す',async()=>{closeSheet();await toggleIn(view,s)})]),
  item('削除',()=>sheet('「'+s.title+'」を削除しますか？（すべてのプレイリストから消えます）',item('削除する',()=>remove(s)))))}
 async function remove(s){closeSheet();songs=songs.filter(v=>v!==s);bag=bag.filter(v=>v!==s);history=history.filter(v=>v!==s);await store('readwrite',o=>o.delete(s.id)).catch(()=>{});for(const l of lists)l.ids=l.ids.filter(id=>id!==s.id);await saveLists();
- if(s===cur){token++;cur=null;medley=null;au.pause();au.removeAttribute('src');$('title').textContent='曲が選ばれていません';$('artist').textContent='';$('cover').replaceWith(Object.assign(document.createElement('span'),{className:'art',id:'cover',textContent:'♪'}));bigArt();showLyrics();ui()}render()}
+ if(s===cur){token++;cur=null;medley=null;au.pause();au.removeAttribute('src');ticker('title','曲が選ばれていません');ticker('artist','');$('cover').replaceWith(Object.assign(document.createElement('span'),{className:'art',id:'cover',textContent:'♪'}));bigArt();showLyrics();ui()}render()}
 $('sortBtn').onclick=()=>{sorting=!sorting;render()};
 $('folderMenu').onclick=()=>{const old=view;sheet(old,
  item('曲を追加・外す',()=>{$('panel').scrollTop=0;pickSongs(old)}),
@@ -185,7 +185,7 @@ $('sheet').onclick=e=>{if(e.target===$('sheet'))closeSheet()};
 async function load(s,{at=0,keep=true}={}){const my=++token;endSync();if(keep&&cur&&cur!==s)history.push(cur);cur=s;
  URL.revokeObjectURL(url);url=URL.createObjectURL(s.blob);au.src=url;au.volume=medley?0:1;
  if(at)au.addEventListener('loadedmetadata',()=>{if(my===token)au.currentTime=Math.min(at,au.duration-1)},{once:true});
- $('title').textContent=s.title;$('artist').textContent=s.artist;barArt();bigArt();
+ ticker('title',s.title);ticker('artist',s.artist);barArt();bigArt();
  showLyrics();render();ui();
  media();
  try{await au.play()}catch(e){if(my===token&&e.name!=='AbortError')say('再生ボタンを押してください（この形式は再生できない可能性もあります）。')}}
@@ -241,7 +241,7 @@ const FIELDS=['title','artist','lyricist','composer','arranger'];
 $('infoBtn').onclick=async()=>{const x=cur;if(!x)return toast('先に曲を選んでください');endSync();if(x.composer===undefined){const t=await readTags(x.blob);x.composer=t.composer||'';x.lyricist=t.lyricist||''}
  const f=$('info');for(const k of FIELDS)f.elements[k].value=x[k]||'';f.dataset.id=x.id;$('infoFor').textContent='「'+x.title+'」の情報';$('edit').hidden=true;f.hidden=false;$('lines').hidden=true};
 $('info').onsubmit=async e=>{e.preventDefault();const f=$('info'),x=songs.find(v=>v.id===f.dataset.id);
- if(x){for(const k of FIELDS)x[k]=f.elements[k].value.trim();x.title=x.title||x.file;await save(x);if(x===cur){$('title').textContent=x.title;$('artist').textContent=x.artist;media()}}closeEditors();render()};
+ if(x){for(const k of FIELDS)x[k]=f.elements[k].value.trim();x.title=x.title||x.file;await save(x);if(x===cur){ticker('title',x.title);ticker('artist',x.artist);media()}}closeEditors();render()};
 $('cancelInfo').onclick=closeEditors;
 $('syncBtn').onclick=()=>{if(!cur)return;const lines=cur.lyrics.replace(/\[[^\]]*\]/g,'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
  $('info').hidden=$('edit').hidden=true;if(!lines.length){$('editBtn').click();return}medley=null;au.volume=1;syncing={song:cur,lines,out:[]};au.currentTime=0;au.play();$('edit').hidden=true;$('lines').hidden=true;$('sync').hidden=false;ruby($('syncLine'),'次：'+lines[0]);ui()};
@@ -274,6 +274,14 @@ function closeMenu(){$('menu').hidden=true;$('more').setAttribute('aria-expanded
 $('more').onclick=()=>{$('menu').hidden=!$('menu').hidden;$('more').setAttribute('aria-expanded',String(!$('menu').hidden))};
 $('menu').addEventListener('click',e=>{if(e.target.tagName==='BUTTON')closeMenu()});
 addEventListener('pointerdown',e=>{if(!$('menuWrap').contains(e.target))closeMenu()});
+
+/* 下部の曲名・歌手：入りきらないときは横に流す */
+function ticker(id,text){const el=$(id);el.dataset.text=text;el.classList.remove('run');el.textContent=text;
+ if(el.scrollWidth<=el.clientWidth||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+ el.classList.add('run');const box=document.createElement('div'),a=document.createElement('span');a.textContent=text;const b=a.cloneNode(true);b.setAttribute('aria-hidden','true');box.append(a,b);el.replaceChildren(box);
+ const w=a.offsetWidth,move=w/40*1000,total=move+2000;
+ box.animate([{transform:'translateX(0)'},{transform:'translateX(0)',offset:2000/total},{transform:`translateX(-${w}px)`}],{duration:total,iterations:Infinity})}
+if(window.ResizeObserver){let width=0;new ResizeObserver(e=>{const w=Math.round(e[0].contentRect.width);if(Math.abs(w-width)<8)return;width=w;for(const id of['title','artist'])ticker(id,$(id).dataset.text??$(id).textContent)}).observe($('title').parentElement)}
 
 /* 画面操作 */
 function ui(){$('play').innerHTML=au.paused?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.500z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.500" y="5" width="4" height="14" rx="1.200"/><rect x="13.500" y="5" width="4" height="14" rx="1.200"/></svg>';$('shuf').classList.toggle('on',shuffle);$('rep').classList.toggle('on',repeat!=='off');$('rep').classList.toggle('one',repeat==='one');
