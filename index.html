@@ -125,7 +125,7 @@ function pickVersion(s,random){if(!random)return s.fav||s.label;const ls=labelsO
  const rest=ls.filter(l=>l!==s.fav);return Math.random()<RATE?s.fav:rest[Math.floor(Math.random()*rest.length)]}
 function versions(){const many=!!cur?.others?.length;$('vers').hidden=!many;$('favBtn').hidden=!many||cur.label===cur.fav;$('evenBtn').hidden=!many||!cur.fav;$('lines').classList.toggle('two',many);$('lines').style.setProperty('--vh',many?'44px':'0px');
  $('vers').replaceChildren(...(many?labelsOf(cur):[]).map(l=>{const x=item((cur.fav===l?'★ ':'')+l,()=>switchTo(l));if(cur.label===l)x.className='on';return x}))}
-async function switchTo(l){const s=cur,o=s?.others?.find(v=>v.label===l);if(!o)return;const at=Math.max(0,au.currentTime-off()+(o.offset||0)),paused=au.paused;await load(s,{at,version:l,keep:false});if(paused&&cur===s)au.pause()}
+async function switchTo(l){const s=cur,o=s?.others?.find(v=>v.label===l);if(!o)return;const at=Math.max(0,au.currentTime-off()+(o.offset||0)),paused=au.paused;await load(s,{at,version:l,keep:false});if(paused&&cur===s)userPause('版の切り替え')}
 
 function merge(a){const c=songs.filter(b=>b!==a&&!b.others?.length).sort((x,y)=>(y.title.includes(a.title)||a.title.includes(y.title))-(x.title.includes(a.title)||a.title.includes(x.title)));
  if(!c.length)return sheet('追加できる曲がありません。別の版の音源を先に追加してください。');
@@ -242,7 +242,8 @@ async function load(s,{at=0,keep=true,random=false,version}={}){const my=++token
  media();
  try{await au.play();if(my===token)setTimeout(()=>{if(my===token)prepare()},1500)}catch(e){if(my===token&&e.name!=='AbortError')log('再生を開始できない '+e.name),say('再生ボタンを押してください（この形式は再生できない可能性もあります）。')}}
 function mix(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-let upNext=null;
+let upNext=null,autoAt=0,resumes=0,pausedBy='';
+const userPause=by=>{pausedBy=by;au.pause()};
 const planKey=()=>shuffle+'/'+repeat+'/'+scope;
 function choose(auto){const list=pool();
  if(shuffle){if(!bag.length){if(auto&&repeat==='off'&&history.length>=list.length-1)return null;bag=mix(list.filter(v=>v!==cur));if(!bag.length)bag=[...list]}return bag.pop()}
@@ -251,12 +252,12 @@ async function prepare(){const from=cur;if(!from||medley||repeat==='one')return;
  if(!(upNext&&upNext.from===from&&upNext.key===planKey())){const s=choose(true);if(!s){upNext=null;return}upNext={from,s,key:planKey(),version:s.others?.length?pickVersion(s,shuffle):undefined}}
  const plan=upNext,v=versionsOf(plan.s).find(v=>v.label===plan.version)||plan.s,src=v.blob;
  try{const copy=new Blob([await src.arrayBuffer()],{type:src.type});if(upNext===plan){plan.src=src;plan.copy=copy}}catch(e){log('次の曲の先読みに失敗 '+e.name)}}
-function next(auto){if(!songs.length)return;if(medley)return medleyNext();
+function next(auto){if(!songs.length)return;if(auto){autoAt=Date.now();resumes=0}if(medley)return medleyNext();
  if(auto&&repeat==='one'){au.currentTime=0;au.play();return}
  const u=upNext;if(u&&u.from===cur&&u.key===planKey()&&pool().includes(u.s))return load(u.s,{version:u.version});
  const s=choose(auto);if(s)load(s,{random:shuffle})}
 function prev(){if(au.currentTime>3&&!medley){au.currentTime=0;return}const s=history.pop();if(s){medley=null;load(s,{keep:false})}else au.currentTime=0}
-function toggle(){if(!cur){if(songs.length)next();return}au.paused?au.play():au.pause()}
+function toggle(){if(!cur){if(songs.length)next();return}au.paused?au.play():userPause('アプリのボタン')}
 
 /* サビ推定：音量と高音成分が大きい区間を選ぶ */
 async function detect(s,len){if(s.auto&&s.auto.len===len&&s.auto.file===s.file)return s.auto.at;let at=null;
@@ -406,8 +407,13 @@ $('abOff').onclick=()=>{ab={a:null,b:null};abInfo()};
 /* 再生の記録：止まった原因を調べるため、この端末だけに残す */
 function readLog(){try{return JSON.parse(localStorage.getItem('jibun-log'))||[]}catch(e){return[]}}
 function log(what){const line=`${new Date().toLocaleString('ja-JP')} ${what}｜${cur?cur.title:'-'} ${fmt(au.currentTime)}${document.hidden?'（裏）':''}`;try{localStorage.setItem('jibun-log',JSON.stringify([...readLog(),line].slice(-80)))}catch(e){}}
-for(const[n,t]of[['play','再生'],['pause','停止'],['ended','曲の終わり'],['stalled','読み込みが止まった'],['waiting','読み込み待ち']])au.addEventListener(n,()=>log(t));
+for(const[n,t]of[['play','再生'],['ended','曲の終わり'],['stalled','読み込みが止まった'],['waiting','読み込み待ち']])au.addEventListener(n,()=>log(t));
 document.addEventListener('freeze',()=>log('アプリが一時凍結'));document.addEventListener('resume',()=>log('凍結から復帰'));
+/* 曲が自動で切り替わった直後に、操作していないのに止まったら再開する */
+au.addEventListener('play',()=>pausedBy='');
+au.addEventListener('pause',()=>{if(au.ended)return;log('停止（'+(pausedBy||'操作なし')+'）');const my=token;
+ if(pausedBy||Date.now()-autoAt>8000||resumes>=3)return;resumes++;
+ setTimeout(()=>{if(my===token&&au.paused&&!pausedBy)au.play().then(()=>log('自動で再開した')).catch(e=>log('自動で再開できない '+e.name))},600)});
 let retried='';au.addEventListener('error',()=>{if(!cur||!au.getAttribute('src'))return;log('再生エラー '+(au.error?.code??''));if(retried===cur.id)return;retried=cur.id;load(cur,{at:au.currentTime,keep:false,version:cur.label})});
 log(document.wasDiscarded?'アプリを起動（裏で終了されていた）':'アプリを起動');
 $('logBtn').onclick=()=>{const t=readLog().reverse().join('\n')||'記録はまだありません。',pre=document.createElement('pre');pre.textContent=t;pre.style.cssText='white-space:pre-wrap;font-size:11px;margin:0';
@@ -444,7 +450,7 @@ $('seek').oninput=e=>{if(au.duration){au.currentTime=e.target.value/1000*au.dura
 au.ontimeupdate=()=>{$('time').textContent=fmt(au.currentTime)+' / '+fmt(au.duration);if(au.duration)$('seek').value=au.currentTime/au.duration*1000;medleyTick();lyricTick()};
 au.onplay=au.onpause=ui;au.onended=()=>{if(syncing)return;next(true)};
 addEventListener('keydown',e=>{if(e.code==='Space'&&!/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)){e.preventDefault();toggle()}});
-if('mediaSession'in navigator)for(const[a,f]of[['play',()=>au.play()],['pause',()=>au.pause()],['nexttrack',()=>next()],['previoustrack',prev]])try{navigator.mediaSession.setActionHandler(a,f)}catch(e){}
+if('mediaSession'in navigator)for(const[a,f]of[['play',()=>au.play()],['pause',()=>userPause('通知かイヤホンの操作')],['nexttrack',()=>next()],['previoustrack',prev]])try{navigator.mediaSession.setActionHandler(a,f)}catch(e){}
 (async()=>{db=await openDB();try{const rows=await store('readonly',o=>o.getAll())||[];songs=rows.filter(v=>v.id!=='_folders'&&v.id!=='_playlists');songs.forEach((s,i)=>{s.order??=i;if(s.other){s.others=[s.other];delete s.other}});songs.sort((a,b)=>a.order-b.order);
  const saved=rows.find(v=>v.id==='_playlists');lists=saved?saved.lists:(rows.find(v=>v.id==='_folders')?.list||[]).map(n=>({name:n,ids:songs.filter(s=>s.folder===n).map(s=>s.id)}));if(!saved&&lists.length)await saveLists()}catch(e){}if(!db)say('この環境では曲を保存できません。ページを閉じると一覧は消えます。');render();bigArt();showLyrics();medMode()})();
 </script><script>if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');navigator.storage?.persist?.();</script></body></html>
