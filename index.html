@@ -55,7 +55,7 @@ body.art-bg #bar{background:#000a;border-color:#fff2;backdrop-filter:blur(16px);
 #vers{justify-content:center;margin-bottom:6px}#credits{text-align:center}#info label{display:block;margin-bottom:8px;font-size:13px}#info input{display:block;width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:16px}#edit textarea{width:100%;height:40vh;margin:8px 0}</style>
 <section id="lyr" hidden>
 <div id="menuWrap"><button id="more" aria-label="メニュー" aria-expanded="false">⋮</button>
-<div id="menu" hidden><button id="favBtn" hidden>この版を「好きな方」にする</button><button id="evenBtn" hidden>全部同じくらい流す</button><button id="pracBtn">練習・暗記</button><button id="adjBtn">歌詞のタイミング調整</button><button id="infoBtn">曲の情報を編集</button><button id="editBtn">歌詞を入力・編集</button><button id="syncBtn">タップで同期を作る</button><button id="coverBtn">ジャケットを登録</button><button id="coverDel">ジャケットを外す</button>
+<div id="menu" hidden><button id="favBtn" hidden>この版を「好きな方」にする</button><button id="evenBtn" hidden>全部同じくらい流す</button><button id="pracBtn">練習・暗記</button><button id="adjBtn">歌詞のタイミング調整</button><button id="logBtn">再生の記録</button><button id="infoBtn">曲の情報を編集</button><button id="editBtn">歌詞を入力・編集</button><button id="syncBtn">タップで同期を作る</button><button id="coverBtn">ジャケットを登録</button><button id="coverDel">ジャケットを外す</button>
 <label>文字サイズ<input type="range" id="fsize" min="13" max="32" value="17"></label>
 <p class="sub">ジャケットか歌詞の左右ダブルタップで10秒移動、長押しで2倍速</p></div></div>
 <input type="file" id="coverFile" accept="image/*" hidden>
@@ -235,19 +235,26 @@ $('sheet').onclick=e=>{if(e.target===$('sheet'))closeSheet()};
 /* 再生 */
 async function load(s,{at=0,keep=true,random=false,version}={}){const my=++token;endSync();
  if(s.others?.length){const want=version??pickVersion(s,random);if(s.label!==want&&swap(s,want))save(s)}if(keep&&cur&&cur!==s)history.push(cur);cur=s;
- URL.revokeObjectURL(url);url=URL.createObjectURL(s.blob);au.src=url;au.volume=medley?0:1;
+ const oldUrl=url,ready=upNext&&upNext.s===s&&upNext.src===s.blob?upNext.copy:null;upNext=null;url=URL.createObjectURL(ready||s.blob);au.src=url;setTimeout(()=>URL.revokeObjectURL(oldUrl),10000);au.volume=medley?0:1;
  if(at)au.addEventListener('loadedmetadata',()=>{if(my===token)au.currentTime=Math.min(at,au.duration-1)},{once:true});
  ticker('title',s.title);ticker('artist',s.artist);barArt();bigArt();versions();closeAdj();newSong();
  showLyrics();render();ui();
  media();
- try{await au.play()}catch(e){if(my===token&&e.name!=='AbortError')say('再生ボタンを押してください（この形式は再生できない可能性もあります）。')}}
+ try{await au.play();if(my===token)setTimeout(()=>{if(my===token)prepare()},1500)}catch(e){if(my===token&&e.name!=='AbortError')log('再生を開始できない '+e.name),say('再生ボタンを押してください（この形式は再生できない可能性もあります）。')}}
 function mix(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+let upNext=null;
+const planKey=()=>shuffle+'/'+repeat+'/'+scope;
+function choose(auto){const list=pool();
+ if(shuffle){if(!bag.length){if(auto&&repeat==='off'&&history.length>=list.length-1)return null;bag=mix(list.filter(v=>v!==cur));if(!bag.length)bag=[...list]}return bag.pop()}
+ const i=list.indexOf(cur)+1;if(i>=list.length&&auto&&repeat==='off')return null;return list[i%list.length]}
+async function prepare(){const from=cur;if(!from||medley||repeat==='one')return;
+ if(!(upNext&&upNext.from===from&&upNext.key===planKey())){const s=choose(true);if(!s){upNext=null;return}upNext={from,s,key:planKey(),version:s.others?.length?pickVersion(s,shuffle):undefined}}
+ const plan=upNext,v=versionsOf(plan.s).find(v=>v.label===plan.version)||plan.s,src=v.blob;
+ try{const copy=new Blob([await src.arrayBuffer()],{type:src.type});if(upNext===plan){plan.src=src;plan.copy=copy}}catch(e){log('次の曲の先読みに失敗 '+e.name)}}
 function next(auto){if(!songs.length)return;if(medley)return medleyNext();
  if(auto&&repeat==='one'){au.currentTime=0;au.play();return}
- const list=pool();
- let s;if(shuffle){if(!bag.length){if(auto&&repeat==='off'&&history.length>=list.length-1)return;bag=mix(list.filter(v=>v!==cur));if(!bag.length)bag=[...list]}s=bag.pop()}
- else{const i=list.indexOf(cur)+1;if(i>=list.length&&auto&&repeat==='off')return;s=list[i%list.length]}
- load(s,{random:shuffle})}
+ const u=upNext;if(u&&u.from===cur&&u.key===planKey()&&pool().includes(u.s))return load(u.s,{version:u.version});
+ const s=choose(auto);if(s)load(s,{random:shuffle})}
 function prev(){if(au.currentTime>3&&!medley){au.currentTime=0;return}const s=history.pop();if(s){medley=null;load(s,{keep:false})}else au.currentTime=0}
 function toggle(){if(!cur){if(songs.length)next();return}au.paused?au.play():au.pause()}
 
@@ -396,6 +403,16 @@ $('abB').onclick=()=>{if(au.currentTime<(ab.a??0)+1)return toast('始まりよ�
 $('abLine').onclick=()=>{const i=lastLine,l=lyr[i];if(!l||l.t===null)return toast('時間つきの歌詞が必要です');ab={a:Math.max(0,l.t+off()-.2),b:i+1<lyr.length?lyr[i+1].t+off():au.duration-.2};au.currentTime=ab.a;abInfo()};
 $('abOff').onclick=()=>{ab={a:null,b:null};abInfo()};
 
+/* 再生の記録：止まった原因を調べるため、この端末だけに残す */
+function readLog(){try{return JSON.parse(localStorage.getItem('jibun-log'))||[]}catch(e){return[]}}
+function log(what){const line=`${new Date().toLocaleString('ja-JP')} ${what}｜${cur?cur.title:'-'} ${fmt(au.currentTime)}${document.hidden?'（裏）':''}`;try{localStorage.setItem('jibun-log',JSON.stringify([...readLog(),line].slice(-80)))}catch(e){}}
+for(const[n,t]of[['play','再生'],['pause','停止'],['ended','曲の終わり'],['stalled','読み込みが止まった'],['waiting','読み込み待ち']])au.addEventListener(n,()=>log(t));
+document.addEventListener('freeze',()=>log('アプリが一時凍結'));document.addEventListener('resume',()=>log('凍結から復帰'));
+let retried='';au.addEventListener('error',()=>{if(!cur||!au.getAttribute('src'))return;log('再生エラー '+(au.error?.code??''));if(retried===cur.id)return;retried=cur.id;load(cur,{at:au.currentTime,keep:false,version:cur.label})});
+log(document.wasDiscarded?'アプリを起動（裏で終了されていた）':'アプリを起動');
+$('logBtn').onclick=()=>{const t=readLog().reverse().join('\n')||'記録はまだありません。',pre=document.createElement('pre');pre.textContent=t;pre.style.cssText='white-space:pre-wrap;font-size:11px;margin:0';
+ sheet('再生の記録（新しい順）',item('コピーする',async()=>{try{await navigator.clipboard.writeText(t);closeSheet()}catch(e){}}),pre)};
+
 /* 画面操作 */
 function partInfo(){const a=cur.ps!=null?Math.max(0,cur.ps+off()):firstLyric(cur)??0,b=cur.pe!=null?cur.pe+off():cur.part?.file===cur.file?cur.part.end:null;
  return `${cur.title}：${fmt(a)}（${cur.ps!=null?'手動':'自動'}）〜 ${b==null?'まだ解析していません':fmt(b)+(cur.pe!=null?'（手動）':'（自動）')}`}
@@ -409,7 +426,7 @@ $('file').onchange=async e=>{await addFiles(e.target.files);e.target.value=''};
 addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();addFiles(e.dataTransfer.files)});
 $('search').oninput=render;
 $('play').onclick=toggle;$('next').onclick=()=>next();$('prev').onclick=prev;
-$('shuf').onclick=()=>{shuffle=!shuffle;bag=[];ui()};
+$('shuf').onclick=()=>{shuffle=!shuffle;bag=[];ui();prepare()};
 $('rep').onclick=()=>{repeat={all:'one',one:'off',off:'all'}[repeat];toast({all:'全曲リピート',one:'1曲リピート',off:'リピートなし'}[repeat]);ui()};
 $('shuffleAll').onclick=()=>{const list=visible();if(!list.length)return say('このプレイリストには曲がありません。');medley=null;scope=view;shuffle=true;bag=mix(list);load(bag.pop(),{random:true})};
 $('medBtn').onclick=()=>{if(medley){medley=null;token++;au.volume=1;ui();return}scope=view;if(!songs.length){$('sabiInfo').textContent='先に曲を追加してください。';return}
